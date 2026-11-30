@@ -223,6 +223,18 @@ test("auto uses the plug URL to detect Kokoro", async () => {
   } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(pd, { recursive: true, force: true }); }
 });
 
+test("provider.env in the sub-directory snapd creates is found when KOKORO_PROVIDER_DIR is the plug target", async () => {
+  const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const target = await fs.mkdtemp(path.join(os.tmpdir(), "vcr-target-"));
+  await fs.mkdir(path.join(target, "provider"));
+  await fs.writeFile(path.join(target, "provider", "provider.env"), `OPENAI_BASE_URL=${k.url}\n`);
+  try {
+    const r = await render(fx, ["--engine", "kokoro"], { KOKORO_PROVIDER_DIR: target });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /from the kokoro-provider plug/);
+  } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(target, { recursive: true, force: true }); }
+});
+
 test("unconnected plug (missing or empty provider.env) falls back to the default URL", async () => {
   const fx = await fixture("```speech name=a\nHi.\n```\n");
   const empty = await providerDir(); const noKey = await providerDir("SNAP_NAME=kokoro\n# comment\n");
@@ -251,8 +263,9 @@ test("provider.env follows the kokoro snap's port, trailing slash and quotes are
 test("SNAP_COMMON/providers/kokoro is the default provider location", async () => {
   const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
   const common = await fs.mkdtemp(path.join(os.tmpdir(), "vcr-snapcommon-"));
-  await fs.mkdir(path.join(common, "providers", "kokoro"), { recursive: true });
-  await fs.writeFile(path.join(common, "providers", "kokoro", "provider.env"), `OPENAI_BASE_URL=${k.url}\n`);
+  // the layout snapd creates: the slot's `provider` directory below the plug target
+  await fs.mkdir(path.join(common, "providers", "kokoro", "provider"), { recursive: true });
+  await fs.writeFile(path.join(common, "providers", "kokoro", "provider", "provider.env"), `OPENAI_BASE_URL=${k.url}\n`);
   try {
     const r = await render(fx, ["--engine", "kokoro"], { SNAP_COMMON: common });
     assert.equal(r.status, 0, r.stderr);

@@ -59,8 +59,9 @@ const model = args.model ?? process.env.PIPER_MODEL;
 const ENGINES = ["auto", "kokoro", "piper", "elevenlabs"];
 const KOKORO_DEFAULT_URL = "http://127.0.0.1:18372/v1";
 // The snap declares a content plug (`kokoro-provider`, interface content, content "inference-provider"). Once connected to
-// the kokoro snap's `provider` slot, it shows the file `provider.env` (written by the kokoro snap at every start) under
-// $SNAP_COMMON/providers/kokoro. Its OPENAI_BASE_URL line follows the kokoro snap's http.host/http.port settings.
+// the kokoro snap's `provider` slot, snapd mounts the slot's directory under the plug target, as a sub-directory named
+// after it: $SNAP_COMMON/providers/kokoro/provider/provider.env (written by the kokoro snap at every start). Its
+// OPENAI_BASE_URL line follows the kokoro snap's http.host/http.port settings.
 const KOKORO_PROVIDER_DIR = process.env.KOKORO_PROVIDER_DIR
   ?? (process.env.SNAP_COMMON ? path.join(process.env.SNAP_COMMON, "providers", "kokoro") : undefined);
 const { url: KOKORO_URL_RAW, source: KOKORO_URL_SOURCE } = resolveKokoroUrl();
@@ -210,13 +211,20 @@ function resolveKokoroUrl() {
   if (args.kokoroUrl) return { url: args.kokoroUrl, source: "--kokoro-url" };
   if (process.env.KOKORO_URL) return { url: process.env.KOKORO_URL, source: "KOKORO_URL" };
   if (KOKORO_PROVIDER_DIR) {
-    const file = path.join(KOKORO_PROVIDER_DIR, "provider.env");
+    // snapd puts the slot's `provider` directory below the target; also accept the file directly in the target
+    // (KOKORO_PROVIDER_DIR pointing straight at a directory holding provider.env).
+    let file = path.join(KOKORO_PROVIDER_DIR, "provider", "provider.env");
     let env;
-    try {
-      env = parseEnvText(readFileSync(file, "utf8"));
-    } catch {
-      env = undefined; // plug not connected (directory missing or empty): use the default
+    for (const candidate of [file, path.join(KOKORO_PROVIDER_DIR, "provider.env")]) {
+      try {
+        env = parseEnvText(readFileSync(candidate, "utf8"));
+        file = candidate;
+        break;
+      } catch {
+        // not there: try the next one
+      }
     }
+    // env stays undefined when the plug is not connected (directory missing or empty): use the default
     if (env?.OPENAI_BASE_URL) {
       if (!/^https?:\/\//.test(env.OPENAI_BASE_URL)) {
         throw new Error(`Ignoring ${file}: OPENAI_BASE_URL '${env.OPENAI_BASE_URL}' is not an http(s) URL.`);
