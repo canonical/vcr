@@ -356,6 +356,38 @@ fi
 rm -rf "$SMOKE_PROJ"
 echo ""
 
+# ── 10b. Kokoro speech render (only when the kokoro snap's API answers) ──
+echo "[10b] Speech render (kokoro, optional)"
+KOKORO_API="${KOKORO_URL:-http://127.0.0.1:18372/v1}"
+if curl -sf -m 3 "$KOKORO_API/models" >/dev/null 2>&1; then
+  SMOKE_PROJ="$(mktemp -d "${HOME}/vcr-smoke.XXXXXX")"
+  mkdir -p "$SMOKE_PROJ/modules/kokosmoke/en"
+  echo '{"name":"vcr-smoke","private":true}' > "$SMOKE_PROJ/package.json"
+  cat > "$SMOKE_PROJ/modules/kokosmoke/en/index.md" <<'MD'
+# Kokoro speech smoke
+
+```speech name=hello
+Hello world, this is a smoke test of the Kokoro text to speech service.
+```
+MD
+  if (cd "$SMOKE_PROJ" && env -u ELEVENLABS_API_KEY vcr render-audio kokosmoke --locale en --engine kokoro >/tmp/vcr-render-kokoro.log 2>&1); then
+    WAV="$(find "$SMOKE_PROJ" -name '*.wav' -size +1k 2>/dev/null | head -1)"
+    if [ -n "$WAV" ] && [ "$(head -c 4 "$WAV")" = "RIFF" ]; then
+      pass "render-audio --engine kokoro produced WAV ($(wc -c < "$WAV") bytes)"
+    else
+      echo "----- /tmp/vcr-render-kokoro.log (tail) -----"; tail -40 /tmp/vcr-render-kokoro.log; echo "-----"
+      fail "render-audio --engine kokoro produced no valid WAV" "see /tmp/vcr-render-kokoro.log"
+    fi
+  else
+    echo "----- /tmp/vcr-render-kokoro.log (tail) -----"; tail -40 /tmp/vcr-render-kokoro.log; echo "-----"
+    fail "render-audio --engine kokoro exited non-zero" "see /tmp/vcr-render-kokoro.log"
+  fi
+  rm -rf "$SMOKE_PROJ"
+else
+  info "kokoro API not reachable at $KOKORO_API; skipping (install the kokoro snap to run this step)"
+fi
+echo ""
+
 # ── 11. Real partner-enablement deck recording (WebM, automatic Slidev) ──
 echo "[11] Partner-enablement recording (record-video --format webm)"
 # Keep outputs in the shared home-mounted content checkout. Snap's private /tmp
