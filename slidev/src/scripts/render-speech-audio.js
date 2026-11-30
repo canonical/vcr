@@ -57,7 +57,14 @@ const model = args.model ?? process.env.PIPER_MODEL;
 // Kokoro — local OpenAI-compatible TTS service (the `kokoro` inference snap)
 // ---------------------------------------------------------------------------
 const ENGINES = ["auto", "kokoro", "piper", "elevenlabs"];
-const KOKORO_URL = (args.kokoroUrl ?? process.env.KOKORO_URL ?? "http://127.0.0.1:18372/v1").replace(/\/+$/, "");
+const KOKORO_DEFAULT_URL = "http://127.0.0.1:18372/v1";
+// The snap declares a content plug (`kokoro-provider`, interface content, content "inference-provider"). Once connected to
+// the kokoro snap's `provider` slot, it shows the file `provider.env` (written by the kokoro snap at every start) under
+// $SNAP_COMMON/providers/kokoro. Its OPENAI_BASE_URL line follows the kokoro snap's http.host/http.port settings.
+const KOKORO_PROVIDER_DIR = process.env.KOKORO_PROVIDER_DIR
+  ?? (process.env.SNAP_COMMON ? path.join(process.env.SNAP_COMMON, "providers", "kokoro") : undefined);
+const { url: KOKORO_URL_RAW, source: KOKORO_URL_SOURCE } = resolveKokoroUrl();
+const KOKORO_URL = KOKORO_URL_RAW.replace(/\/+$/, "");
 const KOKORO_MODEL = process.env.KOKORO_MODEL ?? "kokoro-82m";
 // Default Kokoro voice per module locale (voice prefix selects the language, see `kokoro voices`).
 const KOKORO_VOICE_BY_LOCALE = { en: "af_heart", es: "ef_dora", fr: "ff_siwis", it: "if_sara", pt: "pf_dora", hi: "hf_alpha" };
@@ -74,7 +81,7 @@ const engine = await pickEngine();
 if (engine === "elevenlabs") {
   console.log(`Using ElevenLabs (voice=${ELEVENLABS_VOICE_ID}, model=${ELEVENLABS_MODEL})`);
 } else if (engine === "kokoro") {
-  console.log(`Using Kokoro (${KOKORO_URL}, model=${KOKORO_MODEL}, voice=${kokoroVoice}, speed=${kokoroSpeed})`);
+  console.log(`Using Kokoro (${KOKORO_URL} from ${KOKORO_URL_SOURCE}, model=${KOKORO_MODEL}, voice=${kokoroVoice}, speed=${kokoroSpeed})`);
 } else if (requestedEngine === "auto" && !args.model && !process.env.PIPER_MODEL) {
   // auto reached Piper only because Kokoro did not answer
   console.log(`No ElevenLabs API key and no Kokoro service at ${KOKORO_URL} — falling back to piper (${ttsBin})`);
@@ -198,6 +205,40 @@ async function renderWithElevenLabs(text, assetPath) {
   console.log(`  ElevenLabs → ${path.basename(assetPath)} (${(buf.length / 1024).toFixed(0)}KB)`);
 }
 
+// URL precedence: --kokoro-url, KOKORO_URL, the kokoro-provider plug (provider.env), then the default port.
+function resolveKokoroUrl() {
+  if (args.kokoroUrl) return { url: args.kokoroUrl, source: "--kokoro-url" };
+  if (process.env.KOKORO_URL) return { url: process.env.KOKORO_URL, source: "KOKORO_URL" };
+  if (KOKORO_PROVIDER_DIR) {
+    const file = path.join(KOKORO_PROVIDER_DIR, "provider.env");
+    let env;
+    try {
+      env = parseEnvText(readFileSync(file, "utf8"));
+    } catch {
+      env = undefined; // plug not connected (directory missing or empty): use the default
+    }
+    if (env?.OPENAI_BASE_URL) {
+      if (!/^https?:\/\//.test(env.OPENAI_BASE_URL)) {
+        throw new Error(`Ignoring ${file}: OPENAI_BASE_URL '${env.OPENAI_BASE_URL}' is not an http(s) URL.`);
+      }
+      return { url: env.OPENAI_BASE_URL, source: `the kokoro-provider plug (${env.SNAP_INSTANCE_NAME ?? env.SNAP_NAME ?? "kokoro"} provider.env)` };
+    }
+  }
+  return { url: KOKORO_DEFAULT_URL, source: "the default" };
+}
+
+function parseEnvText(text) {
+  const out = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq < 0) continue;
+    out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
+  }
+  return out;
+}
+
 async function pickEngine() {
   if (requestedEngine === "elevenlabs") {
     if (!HAS_ELEVENLABS_KEY) throw new Error("--engine elevenlabs needs ELEVENLABS_API_KEY (see .env.elevenlabs.example).");
@@ -236,7 +277,7 @@ async function renderWithKokoro(text, assetPath, { voice, speed }) {
       signal: AbortSignal.timeout(300_000),
     });
   } catch (err) {
-    throw new Error(`Kokoro service not reachable at ${KOKORO_URL} (${err.cause?.code ?? err.message}). Is the kokoro snap installed and running? Try 'kokoro status'. Use --kokoro-url or KOKORO_URL for another address.`);
+    throw new Error(`Kokoro service not reachable at ${KOKORO_URL} (${err.cause?.code ?? err.message}). Is the kokoro snap installed and running? Try 'kokoro status'. The URL came from ${KOKORO_URL_SOURCE}; if the kokoro snap is installed, connect it with 'sudo snap connect video-course-recorder:kokoro-provider kokoro:provider', or use --kokoro-url / KOKORO_URL for another address.`);
   }
   if (!res.ok) {
     throw new Error(`Kokoro API error ${res.status}: ${await res.text()}`);

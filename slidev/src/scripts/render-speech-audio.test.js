@@ -173,3 +173,89 @@ test("dry run with Kokoro makes no synthesis request and writes nothing", async 
     assert.equal(await fs.readFile(fx.file, "utf8"), "```speech name=a\nHi.\n```\n");
   } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); }
 });
+
+async function providerDir(envText) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vcr-provider-test-"));
+  if (envText !== undefined) await fs.writeFile(path.join(dir, "provider.env"), envText);
+  return dir;
+}
+
+test("URL comes from the kokoro-provider plug's provider.env when connected", async () => {
+  const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const pd = await providerDir(`SNAP_NAME=kokoro\nSNAP_INSTANCE_NAME=kokoro\nOPENAI_BASE_URL=${k.url}\n`);
+  try {
+    const r = await render(fx, [], { KOKORO_PROVIDER_DIR: pd });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Using Kokoro .* from the kokoro-provider plug \(kokoro provider\.env\)/);
+    assert.equal(k.requests.length, 1);
+  } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(pd, { recursive: true, force: true }); }
+});
+
+test("URL precedence: --kokoro-url, then KOKORO_URL, then the plug", async () => {
+  const flag = await mockKokoro(); const env = await mockKokoro(); const plug = await mockKokoro();
+  const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const pd = await providerDir(`OPENAI_BASE_URL=${plug.url}\n`);
+  try {
+    let r = await render(fx, ["--engine", "kokoro", "--kokoro-url", flag.url], { KOKORO_URL: env.url, KOKORO_PROVIDER_DIR: pd });
+    assert.match(r.stdout, /from --kokoro-url/);
+    assert.deepEqual([flag.requests.length, env.requests.length, plug.requests.length], [1, 0, 0]);
+    await fs.rm(fx.cache, { recursive: true, force: true });
+    r = await render(fx, ["--engine", "kokoro"], { KOKORO_URL: env.url, KOKORO_PROVIDER_DIR: pd });
+    assert.match(r.stdout, /from KOKORO_URL/);
+    assert.deepEqual([flag.requests.length, env.requests.length, plug.requests.length], [1, 1, 0]);
+    await fs.rm(fx.cache, { recursive: true, force: true });
+    r = await render(fx, ["--engine", "kokoro"], { KOKORO_PROVIDER_DIR: pd });
+    assert.match(r.stdout, /from the kokoro-provider plug/);
+    assert.deepEqual([flag.requests.length, env.requests.length, plug.requests.length], [1, 1, 1]);
+  } finally {
+    for (const m of [flag, env, plug]) await m.close();
+    await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(pd, { recursive: true, force: true });
+  }
+});
+
+test("auto uses the plug URL to detect Kokoro", async () => {
+  const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const pd = await providerDir(`OPENAI_BASE_URL=${k.url}\n`);
+  try {
+    const r = await render(fx, [], { KOKORO_PROVIDER_DIR: pd });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Using Kokoro/);
+  } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(pd, { recursive: true, force: true }); }
+});
+
+test("unconnected plug (missing or empty provider.env) falls back to the default URL", async () => {
+  const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const empty = await providerDir(); const noKey = await providerDir("SNAP_NAME=kokoro\n# comment\n");
+  try {
+    for (const dir of [empty, noKey, path.join(os.tmpdir(), "vcr-no-such-provider-dir")]) {
+      const r = await render(fx, ["--engine", "kokoro", "--dry-run"], { KOKORO_PROVIDER_DIR: dir });
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /http:\/\/127\.0\.0\.1:18372\/v1 from the default/);
+    }
+  } finally { await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(empty, { recursive: true, force: true }); await fs.rm(noKey, { recursive: true, force: true }); }
+});
+
+test("provider.env follows the kokoro snap's port, trailing slash and quotes are handled, a non-http value is rejected", async () => {
+  const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const quoted = await providerDir(`OPENAI_BASE_URL="${k.url}/"\n`); const bad = await providerDir("OPENAI_BASE_URL=file:///etc/passwd\n");
+  try {
+    let r = await render(fx, ["--engine", "kokoro"], { KOKORO_PROVIDER_DIR: quoted });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(k.requests[0].url, "/v1/audio/speech");
+    r = await render(fx, ["--engine", "kokoro", "--dry-run"], { KOKORO_PROVIDER_DIR: bad });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /not an http\(s\) URL/);
+  } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(quoted, { recursive: true, force: true }); await fs.rm(bad, { recursive: true, force: true }); }
+});
+
+test("SNAP_COMMON/providers/kokoro is the default provider location", async () => {
+  const k = await mockKokoro(); const fx = await fixture("```speech name=a\nHi.\n```\n");
+  const common = await fs.mkdtemp(path.join(os.tmpdir(), "vcr-snapcommon-"));
+  await fs.mkdir(path.join(common, "providers", "kokoro"), { recursive: true });
+  await fs.writeFile(path.join(common, "providers", "kokoro", "provider.env"), `OPENAI_BASE_URL=${k.url}\n`);
+  try {
+    const r = await render(fx, ["--engine", "kokoro"], { SNAP_COMMON: common });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /from the kokoro-provider plug/);
+  } finally { await k.close(); await fs.rm(fx.dir, { recursive: true, force: true }); await fs.rm(common, { recursive: true, force: true }); }
+});

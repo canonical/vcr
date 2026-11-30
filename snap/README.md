@@ -6,7 +6,9 @@ VCR is currently built with **strict confinement** on the `core24` base. The app
 declares the `home`, `network`, `network-bind`, `browser-support`, `desktop`,
 `desktop-legacy`, and `opengl` plugs. The `home` interface makes home-directory
 content repositories accessible; local Slidev servers use `network-bind`, and
-Playwright/Chromium uses the browser and graphics interfaces. Files outside the
+Playwright/Chromium uses the browser and graphics interfaces. The optional `kokoro-provider` content plug
+(`inference-provider`) is not connected automatically: `sudo snap connect video-course-recorder:kokoro-provider kokoro:provider`
+lets `render-audio` read the kokoro snap's address from `provider.env`. Files outside the
 interfaces' permitted areas may not be accessible to the snap.
 
 ---

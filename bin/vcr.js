@@ -50,7 +50,7 @@ const COMMANDS = {
         ["--engine <name>", "TTS engine: auto (default), kokoro, piper or elevenlabs. auto uses ElevenLabs when a key is configured, Piper when --model/PIPER_MODEL is given, otherwise Kokoro if its service answers (VCR_TTS_ENGINE sets the default)."],
         ["--voice <name>", "Kokoro voice, e.g. af_heart or bf_emma (default depends on --locale: en af_heart, es ef_dora, fr ff_siwis, it if_sara). Per block: voice=name. Also KOKORO_VOICE."],
         ["--speed <n>", "Kokoro speaking speed, 0.5 to 2.0 (default 1). Per block: speed=n. Also KOKORO_SPEED."],
-        ["--kokoro-url <url>", "Kokoro OpenAI-compatible API base URL (default http://127.0.0.1:18372/v1, the kokoro snap). Also KOKORO_URL."],
+        ["--kokoro-url <url>", "Kokoro OpenAI-compatible API base URL. Order: this flag, KOKORO_URL, the kokoro-provider plug (after 'sudo snap connect video-course-recorder:kokoro-provider kokoro:provider', the URL follows the kokoro snap's settings), then http://127.0.0.1:18372/v1."],
         ["--model <path>", "Piper voice model (.onnx); can also be set with PIPER_MODEL. Not needed with Kokoro or ElevenLabs."],
         ["--tts-bin <command>", "Piper executable (default: piper)."],
         ["--dry-run", "Report what would change without rendering or writing Markdown."],

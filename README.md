@@ -271,9 +271,19 @@ Three engines are supported (`--engine auto|kokoro|piper|elevenlabs`, or `VCR_TT
 | Kokoro | otherwise, if the Kokoro API answers | the `kokoro` inference snap running on the same machine |
 
 **Kokoro** is a separate snap that serves an OpenAI-compatible API on `http://127.0.0.1:18372/v1`
-(`kokoro status` shows whether it runs). VCR calls `POST /audio/speech` over the `network` interface, so
-nothing needs connecting. Pick the voice with `--voice af_heart` (list them with `kokoro voices`), the speed with
-`--speed 1.1`, and another address with `--kokoro-url` or `KOKORO_URL`. Without `--voice` the voice follows the
+(`kokoro status` shows whether it runs). VCR calls `POST /audio/speech` over the `network` interface.
+Pick the voice with `--voice af_heart` (list them with `kokoro voices`) and the speed with `--speed 1.1`.
+
+The address is found in this order: `--kokoro-url`, `KOKORO_URL`, the `kokoro-provider` plug, then
+`http://127.0.0.1:18372/v1`. The plug is a `content` interface (`inference-provider`) that VCR declares and the
+kokoro snap offers as its `provider` slot. Connect it once, and VCR reads `OPENAI_BASE_URL` from the `provider.env`
+file the kokoro snap rewrites at every start, so a changed `kokoro set http.port=...` is followed automatically:
+
+```bash
+sudo snap connect video-course-recorder:kokoro-provider kokoro:provider
+```
+
+Without the connection VCR uses the default address, so nothing breaks if kokoro is not installed. Without `--voice` the voice follows the
 module locale (`en` af_heart, `es` ef_dora, `fr` ff_siwis, `it` if_sara, `pt` pf_dora, `hi` hf_alpha). A single
 block can override both: ` ```speech name=intro voice=bf_emma speed=1.1 `. Voice and speed are part of the cache
 key, so changing them re-renders only the affected blocks.

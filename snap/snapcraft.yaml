@@ -24,6 +24,14 @@ issues: https://github.com/canonical/vcr/issues
 source-code: https://github.com/canonical/vcr
 website: https://github.com/canonical/vcr
 
+plugs:
+  # Optional: lets VCR read the address of the kokoro inference snap (provider.env, OPENAI_BASE_URL) for render-audio.
+  # Connect with: sudo snap connect video-course-recorder:kokoro-provider kokoro:provider
+  kokoro-provider:
+    interface: content
+    content: inference-provider
+    target: $SNAP_COMMON/providers/kokoro
+
 apps:
   video-course-recorder:
     command: bin/vcr
@@ -37,6 +45,7 @@ apps:
       - desktop
       - desktop-legacy
       - opengl
+      - kokoro-provider
     environment:
       PLAYWRIGHT_BROWSERS_PATH: $SNAP/playwright-browsers
       FONTCONFIG_PATH: $SNAP/etc/fonts
