@@ -1,6 +1,6 @@
 {
   "name": "@canonical/vcr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Training as Code \u2014 build courses from markdown slides",
   "type": "module",
   "bin": {

@@ -1,7 +1,7 @@
 name: video-course-recorder
 title: Video Course Recorder
 base: core24
-version: '0.1.0'
+version: '0.1.1'
 summary: Training as Code — build courses from markdown slides
 description: |
   VCR is a tool to implement "Training as Code". Each part of a course is
