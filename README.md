@@ -61,7 +61,7 @@ Commands that take a module are **module-aware**: they auto-detect a content rep
 | `vcr render-playwright <module>` | Pre-render browser recordings (Playwright → WebM) |
 
 Renderers scan the module entry and its recursively imported Markdown sources (`src:`
-frontmatter). They only create artifacts for matching `speech`/`tts`, `txt terminal`/`tape`,
+frontmatter). They only create artifacts for matching `txt speech`/`txt tts`, `txt terminal`/`txt tape`,
 or `js playwright` blocks, respectively. Outputs go to `audio-cache/`, `terminal-cache/`,
 and `playwright-cache/` inside the module. If a source contains no matching blocks, VCR
 reports that no artifacts were generated rather than implying files were written.
@@ -191,9 +191,14 @@ different versions explicitly; the table above describes the packaged snap.
 
 ### Terminal recordings in slides
 
-Add a fenced `txt terminal` or `tape` block to a slide's `index.md`:
+In the slide's `index.md`, put the VHS script in a `txt terminal` or `txt tape`
+fence between the `sli-terminal:source` and `sli-terminal:end` comments.
+The renderer adds the markers on the first render. When editing a rendered
+slide, keep all three comments and edit only the fenced script.
 
 ````md
+<!-- sli-terminal:start -->
+<!-- sli-terminal:source -->
 ```txt terminal name=install-demo
 Set Width 1200
 Set Height 600
@@ -201,6 +206,7 @@ Type "echo hello from a cached terminal recording"
 Enter
 Sleep 1s
 ```
+<!-- sli-terminal:end -->
 ````
 
 Then run `vcr render-terminal <module>`. The renderer executes each tape block with
@@ -210,9 +216,14 @@ only changed tapes.
 
 ### Playwright browser recordings
 
-Add a fenced `js playwright` block:
+In the slide's `index.md`, put the `js playwright` fence between the
+`sli-playwright:source` and `sli-playwright:end` comments. The renderer adds
+the markers on the first render and writes the video above the source
+comment. Keep all three comments when editing the script.
 
 ````md
+<!-- sli-playwright:start -->
+<!-- sli-playwright:source -->
 ```js playwright name=demo width=1280 height=720
 export default async function ({ page }) {
   await page.goto("https://example.com", {
@@ -222,6 +233,7 @@ export default async function ({ page }) {
   await page.waitForTimeout(1000);
 }
 ```
+<!-- sli-playwright:end -->
 ````
 
 Then run `vcr render-playwright <module>`. The renderer records the browser context
@@ -232,6 +244,8 @@ interaction: a visible pointer that travels to a target, a temporary highlight,
 readable typing, and instructional pauses.
 
 ````md
+<!-- sli-playwright:start -->
+<!-- sli-playwright:source -->
 ```js playwright name=guided width=1280 height=720
 export default async function ({ page, demo }) {
   await page.goto("https://example.com");
@@ -241,6 +255,7 @@ export default async function ({ page, demo }) {
   await demo.wait(800);
 }
 ```
+<!-- sli-playwright:end -->
 ````
 
 The helper is a thin layer over native Playwright locators and never replaces
@@ -251,10 +266,10 @@ for a renderable, product-neutral example.
 
 ### Speech audio in slides
 
-Add a fenced `speech` block:
+Add the narration to a `txt speech` block in the slide’s `index.md`.
 
 ````md
-```speech name=intro
+```txt speech name=intro
 Welcome to the MicroCloud lesson. This narration is generated locally and cached.
 ```
 ````
@@ -285,7 +300,7 @@ sudo snap connect video-course-recorder:kokoro-provider kokoro:provider
 
 Without the connection VCR uses the default address, so nothing breaks if kokoro is not installed. Without `--voice` the voice follows the
 module locale (`en` af_heart, `es` ef_dora, `fr` ff_siwis, `it` if_sara, `pt` pf_dora, `hi` hf_alpha). A single
-block can override both: ` ```speech name=intro voice=bf_emma speed=1.1 `. Voice and speed are part of the cache
+block can override both: `txt speech name=intro voice=bf_emma speed=1.1`. Voice and speed are part of the cache
 key, so changing them re-renders only the affected blocks.
 
 ```bash
