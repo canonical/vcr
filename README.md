@@ -61,8 +61,8 @@ Commands that take a module are **module-aware**: they auto-detect a content rep
 | `vcr render-playwright <module>` | Pre-render browser recordings (Playwright → WebM) |
 
 Renderers scan the module entry and its recursively imported Markdown sources (`src:`
-frontmatter). They only create artifacts for matching `speech`/`tts`, `terminal`/`tape`,
-or `playwright` blocks, respectively. Outputs go to `audio-cache/`, `terminal-cache/`,
+frontmatter). They only create artifacts for matching `speech`/`tts`, `txt terminal`/`tape`,
+or `js playwright` blocks, respectively. Outputs go to `audio-cache/`, `terminal-cache/`,
 and `playwright-cache/` inside the module. If a source contains no matching blocks, VCR
 reports that no artifacts were generated rather than implying files were written.
 
@@ -191,10 +191,10 @@ different versions explicitly; the table above describes the packaged snap.
 
 ### Terminal recordings in slides
 
-Add a fenced `terminal` or `tape` block to a slide's `index.md`:
+Add a fenced `txt terminal` or `tape` block to a slide's `index.md`:
 
 ````md
-```terminal name=install-demo
+```txt terminal name=install-demo
 Set Width 1200
 Set Height 600
 Type "echo hello from a cached terminal recording"
@@ -210,10 +210,10 @@ only changed tapes.
 
 ### Playwright browser recordings
 
-Add a fenced `playwright` block:
+Add a fenced `js playwright` block:
 
 ````md
-```playwright name=demo width=1280 height=720
+```js playwright name=demo width=1280 height=720
 export default async function ({ page }) {
   await page.goto("https://example.com", {
     waitUntil: "domcontentloaded",
@@ -232,7 +232,7 @@ interaction: a visible pointer that travels to a target, a temporary highlight,
 readable typing, and instructional pauses.
 
 ````md
-```playwright name=guided width=1280 height=720
+```js playwright name=guided width=1280 height=720
 export default async function ({ page, demo }) {
   await page.goto("https://example.com");
   await demo.highlight(page.getByRole("heading", { name: "Example Domain" }), 1200);

@@ -10,7 +10,7 @@ cd slidev/src
 node scripts/render-playwright-videos.js --file playwright-actions-example.md
 ```
 
-```playwright name=training-actions-example width=1280 height=720
+```js playwright name=training-actions-example width=1280 height=720
 export default async function ({ page, demo }) {
   const html = [
     "<!doctype html><html><head><meta charset='utf-8'><title>Training actions</title>",
