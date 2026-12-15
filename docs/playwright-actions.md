@@ -15,12 +15,17 @@ the helper only to guide the viewer.
 The renderer creates the helper automatically and passes it to every
 `js playwright` block as `demo`:
 
-```js
+````md
+<!-- sli-playwright:start -->
+<!-- sli-playwright:source -->
+```js playwright
 export default async function ({ page, demo }) {
   await page.goto("https://example.com");
   await demo.highlight(page.getByRole("heading", { name: "Example Domain" }));
 }
 ```
+<!-- sli-playwright:end -->
+````
 
 Sessions that do not use `demo` are unaffected, so existing blocks keep working.
 
