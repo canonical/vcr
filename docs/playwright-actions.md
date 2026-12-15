@@ -13,7 +13,7 @@ the helper only to guide the viewer.
 ## Setup
 
 The renderer creates the helper automatically and passes it to every
-`playwright` block as `demo`:
+`js playwright` block as `demo`:
 
 ```js
 export default async function ({ page, demo }) {
