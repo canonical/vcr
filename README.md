@@ -10,7 +10,8 @@ Built on [Slidev](https://sli.dev) and bundled as a single snap with:
 - **[VHS](https://github.com/charmbracelet/vhs)** — terminal GIF recordings
 - **[Playwright](https://playwright.dev/)** — browser session recordings
 - **[FFmpeg](https://ffmpeg.org/)** — video conversion
-- **[Piper](https://github.com/rhasspy/piper)** — local text-to-speech
+- **[Piper](https://github.com/rhasspy/piper)** — local text-to-speech (bundled)
+- **[Kokoro](https://github.com/canonical/kokoro-snap)** — optional higher-quality local text-to-speech, from the separate `kokoro` inference snap
 
 ## Quick Start
 
@@ -55,7 +56,7 @@ Commands that take a module are **module-aware**: they auto-detect a content rep
 
 | Command | Description |
 |---|---|
-| `vcr render-audio <module>` | Pre-render speech audio (Piper TTS → WAV) |
+| `vcr render-audio <module>` | Pre-render speech audio (Kokoro, Piper or ElevenLabs → WAV/MP3) |
 | `vcr render-terminal <module>` | Pre-render terminal recordings (VHS tape → GIF) |
 | `vcr render-playwright <module>` | Pre-render browser recordings (Playwright → WebM) |
 
@@ -258,8 +259,39 @@ Welcome to the MicroCloud lesson. This narration is generated locally and cached
 ```
 ````
 
-Then run `vcr render-audio <module> --model path/to/voice.onnx`. WAV files are
-written under `audio-cache/` with autoplaying `<audio>` elements.
+Then run `vcr render-audio <module>`. WAV files are written under `audio-cache/`
+with autoplaying `<audio>` elements.
+
+Three engines are supported (`--engine auto|kokoro|piper|elevenlabs`, or `VCR_TTS_ENGINE`):
+
+| Engine | When `auto` picks it | Needs |
+|---|---|---|
+| ElevenLabs | an `ELEVENLABS_API_KEY` is configured | network, API key |
+| Piper | `--model voice.onnx` or `PIPER_MODEL` is given | bundled in this snap |
+| Kokoro | otherwise, if the Kokoro API answers | the `kokoro` inference snap running on the same machine |
+
+**Kokoro** is a separate snap that serves an OpenAI-compatible API on `http://127.0.0.1:18372/v1`
+(`kokoro status` shows whether it runs). VCR calls `POST /audio/speech` over the `network` interface.
+Pick the voice with `--voice af_heart` (list them with `kokoro voices`) and the speed with `--speed 1.1`.
+
+The address is found in this order: `--kokoro-url`, `KOKORO_URL`, the `kokoro-provider` plug, then
+`http://127.0.0.1:18372/v1`. The plug is a `content` interface (`inference-provider`) that VCR declares and the
+kokoro snap offers as its `provider` slot. Connect it once, and VCR reads `OPENAI_BASE_URL` from the `provider.env`
+file the kokoro snap rewrites at every start, so a changed `kokoro set http.port=...` is followed automatically:
+
+```bash
+sudo snap connect video-course-recorder:kokoro-provider kokoro:provider
+```
+
+Without the connection VCR uses the default address, so nothing breaks if kokoro is not installed. Without `--voice` the voice follows the
+module locale (`en` af_heart, `es` ef_dora, `fr` ff_siwis, `it` if_sara, `pt` pf_dora, `hi` hf_alpha). A single
+block can override both: ` ```speech name=intro voice=bf_emma speed=1.1 `. Voice and speed are part of the cache
+key, so changing them re-renders only the affected blocks.
+
+```bash
+vcr render-audio ubuntu --engine kokoro
+vcr render-audio ubuntu --locale es --engine kokoro --speed 1.1
+```
 
 ## Build and Test from Source
 

@@ -38,21 +38,26 @@ const COMMANDS = {
   "render-audio": {
     script: "render-speech-audio.js",
     desc: "Pre-render speech audio for a module",
-    usage: "<module> [--locale en] [--model voice.onnx] [--dry-run]",
+    usage: "<module> [--locale en] [--engine auto|kokoro|piper|elevenlabs] [--voice name] [--model voice.onnx] [--dry-run]",
     moduleAware: true,
     renderSources: true,
+    passLocale: true,
     cacheDirName: "audio-cache",
     help: {
       summary: "Render speech blocks in the module's Markdown sources and insert cached audio references.",
       options: [
         ["--locale, -l <xx>", "Module locale (default: en)."],
-        ["--model <path>", "Piper voice model (.onnx); can also be set with PIPER_MODEL. Not needed when ElevenLabs is configured."],
+        ["--engine <name>", "TTS engine: auto (default), kokoro, piper or elevenlabs. auto uses ElevenLabs when a key is configured, Piper when --model/PIPER_MODEL is given, otherwise Kokoro if its service answers (VCR_TTS_ENGINE sets the default)."],
+        ["--voice <name>", "Kokoro voice, e.g. af_heart or bf_emma (default depends on --locale: en af_heart, es ef_dora, fr ff_siwis, it if_sara). Per block: voice=name. Also KOKORO_VOICE."],
+        ["--speed <n>", "Kokoro speaking speed, 0.5 to 2.0 (default 1). Per block: speed=n. Also KOKORO_SPEED."],
+        ["--kokoro-url <url>", "Kokoro OpenAI-compatible API base URL. Order: this flag, KOKORO_URL, the kokoro-provider plug (after 'sudo snap connect video-course-recorder:kokoro-provider kokoro:provider', the URL follows the kokoro snap's settings), then http://127.0.0.1:18372/v1."],
+        ["--model <path>", "Piper voice model (.onnx); can also be set with PIPER_MODEL. Not needed with Kokoro or ElevenLabs."],
         ["--tts-bin <command>", "Piper executable (default: piper)."],
         ["--dry-run", "Report what would change without rendering or writing Markdown."],
         ["--skip-render", "Write placeholder cache entries and Markdown references without invoking TTS."],
       ],
       notes: ["Scans index.md and recursively imported Markdown sources.", "Writes WAV files to modules/<module>/<locale>/audio-cache/ unless ElevenLabs is configured, in which case it writes MP3 files."],
-      examples: ["vcr render-audio ubuntu --model ./voices/en_US-lessac-medium.onnx", "vcr render-audio ubuntu --locale es --dry-run"],
+      examples: ["vcr render-audio ubuntu --engine kokoro", "vcr render-audio ubuntu --locale es --engine kokoro --voice ef_dora --speed 1.1", "vcr render-audio ubuntu --model ./voices/en_US-lessac-medium.onnx", "vcr render-audio ubuntu --locale es --dry-run"],
     },
   },
   "render-terminal": {
@@ -560,6 +565,7 @@ async function main() {
           ...parsed.rest,
           "--file", markdownFile,
           "--cache-dir", cacheDir,
+          ...(cmd.passLocale ? ["--locale", mod.locale] : []),
         ];
         await runScript(path.join(SCRIPTS, cmd.script), scriptArgs, { cwd: mod.repo });
       }

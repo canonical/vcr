@@ -38,7 +38,7 @@ const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID ?? "HEfF1IJ9HcifVBNW
 const ELEVENLABS_MODEL    = process.env.ELEVENLABS_MODEL    ?? "eleven_multilingual_v2";
 const ELEVENLABS_DICT_ID  = process.env.ELEVENLABS_DICT_ID  ?? "iV3GvcfblriLHpxKiZZg";
 const ELEVENLABS_DICT_VER = process.env.ELEVENLABS_DICT_VER ?? "azFYmgQFr9GN2XQ4y5Lq";
-const USE_ELEVENLABS = Boolean(ELEVENLABS_API_KEY);
+const HAS_ELEVENLABS_KEY = Boolean(ELEVENLABS_API_KEY);
 
 const DEFAULT_MARKDOWN = "slides.md";
 const DEFAULT_CACHE_DIR = "audio-cache";
@@ -53,10 +53,41 @@ const skipRender = Boolean(args.skipRender);
 const ttsBin = args.ttsBin ?? "piper";
 const model = args.model ?? process.env.PIPER_MODEL;
 
-if (USE_ELEVENLABS) {
+// ---------------------------------------------------------------------------
+// Kokoro — local OpenAI-compatible TTS service (the `kokoro` inference snap)
+// ---------------------------------------------------------------------------
+const ENGINES = ["auto", "kokoro", "piper", "elevenlabs"];
+const KOKORO_DEFAULT_URL = "http://127.0.0.1:18372/v1";
+// The snap declares a content plug (`kokoro-provider`, interface content, content "inference-provider"). Once connected to
+// the kokoro snap's `provider` slot, snapd mounts the slot's directory under the plug target, as a sub-directory named
+// after it: $SNAP_COMMON/providers/kokoro/provider/provider.env (written by the kokoro snap at every start). Its
+// OPENAI_BASE_URL line follows the kokoro snap's http.host/http.port settings.
+const KOKORO_PROVIDER_DIR = process.env.KOKORO_PROVIDER_DIR
+  ?? (process.env.SNAP_COMMON ? path.join(process.env.SNAP_COMMON, "providers", "kokoro") : undefined);
+const { url: KOKORO_URL_RAW, source: KOKORO_URL_SOURCE } = resolveKokoroUrl();
+const KOKORO_URL = KOKORO_URL_RAW.replace(/\/+$/, "");
+const KOKORO_MODEL = process.env.KOKORO_MODEL ?? "kokoro-82m";
+// Default Kokoro voice per module locale (voice prefix selects the language, see `kokoro voices`).
+const KOKORO_VOICE_BY_LOCALE = { en: "af_heart", es: "ef_dora", fr: "ff_siwis", it: "if_sara", pt: "pf_dora", hi: "hf_alpha" };
+const kokoroVoice = args.voice ?? process.env.KOKORO_VOICE
+  ?? KOKORO_VOICE_BY_LOCALE[String(args.locale ?? "en").slice(0, 2).toLowerCase()] ?? "af_heart";
+const kokoroSpeed = parseSpeed(args.speed ?? process.env.KOKORO_SPEED ?? "1");
+
+const requestedEngine = String(args.engine ?? process.env.VCR_TTS_ENGINE ?? "auto").toLowerCase();
+if (!ENGINES.includes(requestedEngine)) {
+  throw new Error(`Unknown TTS engine '${requestedEngine}'. Use one of: ${ENGINES.join(", ")}.`);
+}
+const engine = await pickEngine();
+
+if (engine === "elevenlabs") {
   console.log(`Using ElevenLabs (voice=${ELEVENLABS_VOICE_ID}, model=${ELEVENLABS_MODEL})`);
+} else if (engine === "kokoro") {
+  console.log(`Using Kokoro (${KOKORO_URL} from ${KOKORO_URL_SOURCE}, model=${KOKORO_MODEL}, voice=${kokoroVoice}, speed=${kokoroSpeed})`);
+} else if (requestedEngine === "auto" && !args.model && !process.env.PIPER_MODEL) {
+  // auto reached Piper only because Kokoro did not answer
+  console.log(`No ElevenLabs API key and no Kokoro service at ${KOKORO_URL} — falling back to piper (${ttsBin})`);
 } else {
-  console.log(`ElevenLabs API key not found — falling back to piper (${ttsBin})`);
+  console.log(`Using piper (${ttsBin})`);
 }
 
 const markdown = await fs.readFile(markdownPath, "utf8");
@@ -97,8 +128,13 @@ async function renderSpeechBlocks(input) {
     }
 
     const voiceModel = options.model ?? model;
-    const format = USE_ELEVENLABS ? "mp3" : "wav";
-    const hash = hashText(text, USE_ELEVENLABS ? `elevenlabs-${ELEVENLABS_VOICE_ID}` : (voiceModel ?? "default"));
+    const blockVoice = options.voice ?? kokoroVoice;
+    const blockSpeed = options.speed === undefined ? kokoroSpeed : parseSpeed(options.speed);
+    const format = engine === "elevenlabs" ? "mp3" : "wav";
+    const cacheKey = engine === "elevenlabs" ? `elevenlabs-${ELEVENLABS_VOICE_ID}`
+      : engine === "kokoro" ? `kokoro-${KOKORO_MODEL}-${blockVoice}-${blockSpeed}`
+      : (voiceModel ?? "default");
+    const hash = hashText(text, cacheKey);
     const basename = `${options.name ? slug(options.name) + "-" : ""}${hash}.${format}`;
     const assetPath = path.join(cacheDir, basename);
     const mediaPath = relativeMarkdownAssetPath(markdownPath, assetPath);
@@ -108,8 +144,10 @@ async function renderSpeechBlocks(input) {
       rendered += 1;
       if (!dryRun && !skipRender) {
         await fs.mkdir(cacheDir, { recursive: true });
-        if (USE_ELEVENLABS) {
+        if (engine === "elevenlabs") {
           await renderWithElevenLabs(text, assetPath);
+        } else if (engine === "kokoro") {
+          await renderWithKokoro(text, assetPath, { voice: blockVoice, speed: blockSpeed });
         } else {
           await renderWithLocalModel(text, assetPath, { command: options.ttsBin ?? ttsBin, model: voiceModel });
         }
@@ -168,9 +206,101 @@ async function renderWithElevenLabs(text, assetPath) {
   console.log(`  ElevenLabs → ${path.basename(assetPath)} (${(buf.length / 1024).toFixed(0)}KB)`);
 }
 
+// URL precedence: --kokoro-url, KOKORO_URL, the kokoro-provider plug (provider.env), then the default port.
+function resolveKokoroUrl() {
+  if (args.kokoroUrl) return { url: args.kokoroUrl, source: "--kokoro-url" };
+  if (process.env.KOKORO_URL) return { url: process.env.KOKORO_URL, source: "KOKORO_URL" };
+  if (KOKORO_PROVIDER_DIR) {
+    // snapd puts the slot's `provider` directory below the target; also accept the file directly in the target
+    // (KOKORO_PROVIDER_DIR pointing straight at a directory holding provider.env).
+    let file = path.join(KOKORO_PROVIDER_DIR, "provider", "provider.env");
+    let env;
+    for (const candidate of [file, path.join(KOKORO_PROVIDER_DIR, "provider.env")]) {
+      try {
+        env = parseEnvText(readFileSync(candidate, "utf8"));
+        file = candidate;
+        break;
+      } catch {
+        // not there: try the next one
+      }
+    }
+    // env stays undefined when the plug is not connected (directory missing or empty): use the default
+    if (env?.OPENAI_BASE_URL) {
+      if (!/^https?:\/\//.test(env.OPENAI_BASE_URL)) {
+        throw new Error(`Ignoring ${file}: OPENAI_BASE_URL '${env.OPENAI_BASE_URL}' is not an http(s) URL.`);
+      }
+      return { url: env.OPENAI_BASE_URL, source: `the kokoro-provider plug (${env.SNAP_INSTANCE_NAME ?? env.SNAP_NAME ?? "kokoro"} provider.env)` };
+    }
+  }
+  return { url: KOKORO_DEFAULT_URL, source: "the default" };
+}
+
+function parseEnvText(text) {
+  const out = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq < 0) continue;
+    out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
+  }
+  return out;
+}
+
+async function pickEngine() {
+  if (requestedEngine === "elevenlabs") {
+    if (!HAS_ELEVENLABS_KEY) throw new Error("--engine elevenlabs needs ELEVENLABS_API_KEY (see .env.elevenlabs.example).");
+    return "elevenlabs";
+  }
+  if (requestedEngine !== "auto") return requestedEngine;
+  if (HAS_ELEVENLABS_KEY) return "elevenlabs";
+  if (args.model || process.env.PIPER_MODEL) return "piper";
+  return (await kokoroReachable()) ? "kokoro" : "piper";
+}
+
+async function kokoroReachable() {
+  try {
+    const res = await fetch(`${KOKORO_URL}/models`, { signal: AbortSignal.timeout(2000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+function parseSpeed(value) {
+  const speed = Number(value);
+  if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
+    throw new Error(`Invalid speed '${value}': Kokoro accepts 0.5 to 2.0.`);
+  }
+  return speed;
+}
+
+async function renderWithKokoro(text, assetPath, { voice, speed }) {
+  let res;
+  try {
+    res = await fetch(`${KOKORO_URL}/audio/speech`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: KOKORO_MODEL, input: text.trim(), voice, speed, response_format: "wav" }),
+      signal: AbortSignal.timeout(300_000),
+    });
+  } catch (err) {
+    throw new Error(`Kokoro service not reachable at ${KOKORO_URL} (${err.cause?.code ?? err.message}). Is the kokoro snap installed and running? Try 'kokoro status'. The URL came from ${KOKORO_URL_SOURCE}; if the kokoro snap is installed, connect it with 'sudo snap connect video-course-recorder:kokoro-provider kokoro:provider', or use --kokoro-url / KOKORO_URL for another address.`);
+  }
+  if (!res.ok) {
+    throw new Error(`Kokoro API error ${res.status}: ${await res.text()}`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 44 || buf.toString("latin1", 0, 4) !== "RIFF") {
+    throw new Error(`Kokoro returned ${buf.length} bytes that are not a WAV file.`);
+  }
+  await fs.writeFile(assetPath, buf);
+  console.log(`  Kokoro (${voice}) → ${path.basename(assetPath)} (${(buf.length / 1024).toFixed(0)}KB)`);
+}
+
 async function renderWithLocalModel(text, assetPath, { command, model }) {
   if (!model) {
-    throw new Error("Missing TTS model. Pass --model path/to/model.onnx, set PIPER_MODEL, or add model=... to the speech block.");
+    throw new Error("Missing TTS model. Pass --model path/to/model.onnx, set PIPER_MODEL, or add model=... to the speech block. Or use Kokoro: install and start the kokoro snap ('kokoro status') and pass --engine kokoro.");
   }
   await run(command, ["--model", model, "--output_file", assetPath], { cwd: projectRoot, input: text.trim() + "\n" });
   if (!(await exists(assetPath))) {
@@ -202,6 +332,16 @@ function parseArgs(argv) {
     else if (arg === "--tts-bin") out.ttsBin = argv[++i];
     else if (arg.startsWith("--model=")) out.model = arg.slice(8);
     else if (arg === "--model") out.model = argv[++i];
+    else if (arg.startsWith("--engine=")) out.engine = arg.slice(9);
+    else if (arg === "--engine") out.engine = argv[++i];
+    else if (arg.startsWith("--voice=")) out.voice = arg.slice(8);
+    else if (arg === "--voice") out.voice = argv[++i];
+    else if (arg.startsWith("--speed=")) out.speed = arg.slice(8);
+    else if (arg === "--speed") out.speed = argv[++i];
+    else if (arg.startsWith("--kokoro-url=")) out.kokoroUrl = arg.slice(13);
+    else if (arg === "--kokoro-url") out.kokoroUrl = argv[++i];
+    else if (arg.startsWith("--locale=")) out.locale = arg.slice(9);
+    else if (arg === "--locale") out.locale = argv[++i];
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return out;
