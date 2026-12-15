@@ -7,7 +7,7 @@ and narration is expressed as source files. Courses are updated with a git patch
 no re-recording needed.
 
 Built on [Slidev](https://sli.dev) and bundled as a single snap with:
-- **[VHS](https://github.com/charmbracelet/vhs)** — terminal GIF recordings
+- **[VHS](https://github.com/charmbracelet/vhs)** — terminal recordings in MP4 or GIF
 - **[Playwright](https://playwright.dev/)** — browser session recordings
 - **[FFmpeg](https://ffmpeg.org/)** — video conversion
 - **[Piper](https://github.com/rhasspy/piper)** — local text-to-speech (bundled)
@@ -57,7 +57,7 @@ Commands that take a module are **module-aware**: they auto-detect a content rep
 | Command | Description |
 |---|---|
 | `vcr render-audio <module>` | Pre-render speech audio (Kokoro, Piper or ElevenLabs → WAV/MP3) |
-| `vcr render-terminal <module>` | Pre-render terminal recordings (VHS tape → GIF) |
+| `vcr render-terminal <module>` | Pre-render terminal recordings (VHS tape → MP4 by default) |
 | `vcr render-playwright <module>` | Pre-render browser recordings (Playwright → WebM) |
 
 Renderers scan the module entry and its recursively imported Markdown sources (`src:`
@@ -210,9 +210,13 @@ Sleep 1s
 ````
 
 Then run `vcr render-terminal <module>`. The renderer executes each tape block with
-`vhs`, writes the generated GIF under `terminal-cache/`, and replaces the source
+`vhs`, writes the generated recording under `terminal-cache/`, and replaces the source
 fence with a cached block that Slidev renders directly. Re-running regenerates
 only changed tapes.
+
+Terminal recordings default to MP4. Add `format=gif` to a fence to request a GIF
+for that block. From `slidev/src`, run `pnpm run terminal:render --format gif`
+to default to GIF for that run. An explicit fence format takes precedence.
 
 ### Playwright browser recordings
 
