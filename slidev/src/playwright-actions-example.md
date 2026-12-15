@@ -10,6 +10,8 @@ cd slidev/src
 node scripts/render-playwright-videos.js --file playwright-actions-example.md
 ```
 
+<!-- sli-playwright:start -->
+<!-- sli-playwright:source -->
 ```js playwright name=training-actions-example width=1280 height=720
 export default async function ({ page, demo }) {
   const html = [
@@ -34,3 +36,4 @@ export default async function ({ page, demo }) {
   await demo.highlight(page.getByText("Status: clicked"), 1200);
 }
 ```
+<!-- sli-playwright:end -->
