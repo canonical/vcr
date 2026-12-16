@@ -177,7 +177,7 @@ else
 fi
 echo ""
 
-# ── 8. Real content: clone repo, build slides, render terminal GIF ─────
+# ── 8. Real content: clone repo, build slides, render terminal MP4 ─────
 echo "[8] Real content workflow (partner-enablement)"
 CONTENT_REPO="${VCR_SMOKE_CONTENT_REPO:-${HOME}/workspace/partner-enablement}"
 REPO_URL="https://github.com/canonical/partner-enablement.git"
@@ -262,7 +262,7 @@ MD
     fail "build-slides did not produce dist/index.html" "see /tmp/vcr-build-slides.log"
   fi
 
-  # 8b. Real terminal GIF render via VHS (ttyd + ffmpeg, fully in-snap).
+  # 8b. Real terminal MP4 render via VHS (ttyd + ffmpeg, fully in-snap).
   #     The ```terminal fence body is raw VHS tape syntax.
   cat > "${SMOKE_DIR}/index.md" <<'MD'
 # Terminal render smoke
@@ -275,12 +275,12 @@ Sleep 1s
 MD
 
   if vcr render-terminal "$SMOKE_MOD" --locale en >/tmp/vcr-render-terminal.log 2>&1; then
-    GIF=$(find "modules/${SMOKE_MOD}" -name '*.gif' -size +0c 2>/dev/null | head -1)
-    if [ -n "$GIF" ]; then
-      pass "render-terminal produced GIF ($(wc -c < "$GIF") bytes)"
+    MP4=$(find "modules/${SMOKE_MOD}" -name '*.mp4' -size +0c 2>/dev/null | head -1)
+    if [ -n "$MP4" ]; then
+      pass "render-terminal produced MP4 ($(wc -c < "$MP4") bytes)"
     else
       echo "----- vcr-render-terminal.log (tail) -----"; tail -40 /tmp/vcr-render-terminal.log; echo "------------------------------------------"
-      fail "render-terminal produced no non-empty GIF" "see /tmp/vcr-render-terminal.log"
+      fail "render-terminal produced no non-empty MP4" "see /tmp/vcr-render-terminal.log"
     fi
   else
     echo "----- vcr-render-terminal.log (tail) -----"; tail -40 /tmp/vcr-render-terminal.log; echo "------------------------------------------"
@@ -484,12 +484,12 @@ else
 fi
 
 if (cd "$CONTENT_REPO" && vcr render-terminal "$RENDER_SMOKE_MOD" --locale en >/tmp/vcr-render-smoke-terminal.log 2>&1); then
-  GIF="$(find "$RENDER_SMOKE_DIR/terminal-cache" -type f -name '*.gif' -size +0c 2>/dev/null | head -1)"
-  if [ -n "$GIF" ]; then
-    pass "render-terminal produced GIF ($(wc -c < "$GIF") bytes)"
+  MP4="$(find "$RENDER_SMOKE_DIR/terminal-cache" -type f -name '*.mp4' -size +0c 2>/dev/null | head -1)"
+  if [ -n "$MP4" ]; then
+    pass "render-terminal produced MP4 ($(wc -c < "$MP4") bytes)"
   else
     echo "----- /tmp/vcr-render-smoke-terminal.log (tail) -----"; tail -40 /tmp/vcr-render-smoke-terminal.log; echo "-----"
-    fail "render-terminal produced no GIF" "see /tmp/vcr-render-smoke-terminal.log"
+    fail "render-terminal produced no MP4" "see /tmp/vcr-render-smoke-terminal.log"
   fi
 else
   echo "----- /tmp/vcr-render-smoke-terminal.log (tail) -----"; tail -40 /tmp/vcr-render-smoke-terminal.log; echo "-----"
