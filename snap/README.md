@@ -22,7 +22,7 @@ interfaces' permitted areas may not be accessible to the snap.
 | `name` | `video-course-recorder` | Snap Store package name; the app also declares the `vcr` alias |
 | `base` | `core24` | Ubuntu 24.04 LTS runtime |
 | `confinement` | `strict` | Uses the interfaces listed above |
-| `grade` | `stable` | Default build grade; release workflow uses `devel` for edge/beta |
+| `grade` | `stable` | Build and promotion workflows release the same snap revision across edge, beta, candidate, and stable |
 
 ### App
 
