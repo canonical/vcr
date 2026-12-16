@@ -83,7 +83,7 @@ const COMMANDS = {
   "render-playwright": {
     script: "render-playwright-videos.js",
     desc: "Pre-render browser recordings (Playwright → WebM)",
-    usage: "<module> [--locale en] [--dry-run]",
+    usage: "<module> [--locale en] [--ca-cert <path>] [--dry-run]",
     moduleAware: true,
     renderSources: true,
     cacheDirName: "playwright-cache",
@@ -91,11 +91,12 @@ const COMMANDS = {
       summary: "Execute Playwright blocks and store browser recordings as WebM.",
       options: [
         ["--locale, -l <xx>", "Module locale (default: en)."],
+        ["--ca-cert <path>", "Trust this PEM CA certificate for this render only (also VCR_PLAYWRIGHT_CA_CERT)."],
         ["--dry-run", "Report what would change without launching a browser or writing Markdown."],
         ["--skip-render", "Write placeholder cache entries and Markdown references without launching a browser."],
       ],
       notes: ["Scans index.md and recursively imported Markdown sources.", "Writes WebM assets to modules/<module>/<locale>/playwright-cache/. Block options width= and height= set the viewport (default: 1280×720)."],
-      examples: ["vcr render-playwright ubuntu", "vcr render-playwright ubuntu --locale en --dry-run"],
+      examples: ["vcr render-playwright ubuntu", "vcr render-playwright ubuntu --ca-cert ~/certs/lab-root.pem"],
     },
   },
 

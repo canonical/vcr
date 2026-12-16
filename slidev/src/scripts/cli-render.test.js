@@ -87,6 +87,9 @@ test("every command supports detailed help without requiring a content module", 
       assert.doesNotMatch(result.stdout, /undefined|module name is required/);
       assert.match(result.stdout, /Options:/);
       assert.match(result.stdout, /Examples:/);
+      if (command === "render-playwright") {
+        assert.match(result.stdout, /--ca-cert <path>/);
+      }
     }
   }
 });

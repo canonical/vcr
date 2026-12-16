@@ -11,6 +11,12 @@ Playwright/Chromium uses the browser and graphics interfaces. The optional `koko
 lets `render-audio` read the kokoro snap's address from `provider.env`. Files outside the
 interfaces' permitted areas may not be accessible to the snap.
 
+For HTTPS sites with a private CA or self-signed server certificate, pass a PEM
+certificate with `vcr render-playwright <module> --ca-cert ~/certs/lab-root.pem`.
+VCR builds a temporary Chromium NSS trust database under the snap's writable
+user data directory and removes it after the render; the host trust store is not
+modified. The certificate file must be readable through the `home` plug.
+
 ---
 
 ## snapcraft.yaml walkthrough
@@ -53,7 +59,7 @@ stage-packages:
 
 - **`npm` plugin** bundles Node.js 24.x.
 - **`stage-snaps`** stages Piper TTS from the Snap Store's `edge` channel.
-- **`stage-packages`** obtains FFmpeg and its runtime libraries from the Ubuntu 24.04 archive; its exact version follows that archive and is not pinned in this recipe.
+- **`stage-packages`** obtains FFmpeg, Chromium runtime libraries, and `libnss3-tools` (`certutil` for temporary per-render CA trust) from the Ubuntu 24.04 archive; exact versions follow that archive and are not pinned in this recipe.
 - **`override-build`** installs Slidev CLI 53.0.0 and its themes, patches Slidev's cache/browser-open behavior for strict confinement, and stages VCR scripts, components, styles, and CLI files from the monorepo.
 
 #### 2. `vhs` — terminal recorder
