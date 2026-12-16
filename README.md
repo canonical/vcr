@@ -358,7 +358,12 @@ VCR_SMOKE_CONTENT_REPO=/path/to/partner-enablement ./snap/test-smoke.sh
 
 GitHub Actions runs the snap build and smoke suite for pushes to `main` and pull
 requests. The `Test` workflow runs the Spread verification suite on pull requests.
-The manually dispatched `Release` workflow publishes to the selected Snap Store
-channel (`edge`, `beta`, `candidate`, or `stable`). The separate `Version Bump`
-workflow creates the next semver tag; stable releases also create a GitHub
-Release.
+The Build workflow publishes trusted same-repository PR builds to a unique
+`latest/edge/<branch>-pr<number>` channel (fork PRs build but are not published).
+Each main build is released to `latest/edge`; after the main-branch smoke suite
+passes, that same Store build set is promoted to `latest/beta`. Run the manually
+dispatched Promote workflow to move beta to candidate, then candidate to stable;
+it checks that the source channel is populated before promotion and verifies the
+target afterward. Stable promotion also creates a GitHub Release with the
+matching tagged Snap. The separate `Version Bump` workflow creates the next
+semver tag required for a stable release.

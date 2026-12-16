@@ -6,12 +6,19 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: snap-publish-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   pack:
     name: Build & Package
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+
+      - name: Test Snap Store promotion guard
+        run: python3 .github/scripts/test_check_snap_channel.py
 
       - name: Setup LXD
         uses: canonical/setup-lxd@v1
@@ -30,6 +37,39 @@ jobs:
           path: video-course-recorder_*.snap
           retention-days: 30
 
+      - name: Publish PR build to its edge branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Snap Store channel branches cannot contain '/' or '_'. Keep the
+          # readable part and append the PR number to avoid slug collisions.
+          branch_slug="$(printf '%s' "$PR_BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')"
+          [ -n "$branch_slug" ] || branch_slug="pr"
+          branch_slug="${branch_slug:0:90}"
+          channel_branch="${branch_slug}-pr${PR_NUMBER}"
+          snap_file=$(find . -maxdepth 1 -name 'video-course-recorder_*.snap' -print -quit)
+          test -n "$snap_file"
+          echo "Publishing $snap_file to latest/edge/$channel_branch"
+          snapcraft upload "$snap_file" --release="latest/edge/$channel_branch"
+          echo "### PR snap published" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Channel: \`latest/edge/$channel_branch\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Explain skipped fork publication
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: echo 'Skipping Snap Store upload for a fork PR because repository secrets are not available to fork workflows.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish main build to latest/edge
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          snap_file=$(find . -maxdepth 1 -name 'video-course-recorder_*.snap' -print -quit)
+          test -n "$snap_file"
+          snapcraft upload "$snap_file" --release=latest/edge
+
       - name: Install & smoke test
         if: github.ref == 'refs/heads/main'
         env:
@@ -38,6 +78,18 @@ jobs:
           SNAP_FILE=$(ls video-course-recorder_*.snap | head -1)
           sudo snap install "./$SNAP_FILE" --dangerous
           ./snap/test-smoke.sh
+
+      - name: Promote smoke-tested main build to beta
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        run: |
+          # Promote the exact build set already published to edge; do not rebuild.
+          snapcraft status video-course-recorder | tee /tmp/vcr-snap-status.txt
+          python3 .github/scripts/check-snap-channel.py --channel edge --status /tmp/vcr-snap-status.txt
+          snapcraft promote video-course-recorder --from-channel=latest/edge --to-channel=latest/beta --yes
+          snapcraft status video-course-recorder | tee /tmp/vcr-snap-status-after-beta.txt
+          python3 .github/scripts/check-snap-channel.py --channel beta --status /tmp/vcr-snap-status-after-beta.txt
 
       - name: Upload VCR logs
         if: always()

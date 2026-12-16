@@ -1,0 +1,101 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Promote the currently released build set to this channel
+        required: true
+        type: choice
+        default: candidate
+        options:
+          - candidate
+          - stable
+
+permissions:
+  contents: write
+
+concurrency:
+  group: snap-promote-${{ inputs.channel }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    name: Promote Snap Store channel
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install Snapcraft
+        run: sudo snap install snapcraft --classic --channel=latest/stable
+
+      - name: Check source channel and identify version
+        id: source
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          TARGET_CHANNEL: ${{ inputs.channel }}
+        run: |
+          case "$TARGET_CHANNEL" in
+            candidate) SOURCE_CHANNEL=beta ;;
+            stable) SOURCE_CHANNEL=candidate ;;
+            *) echo "Unsupported promotion target: $TARGET_CHANNEL" >&2; exit 1 ;;
+          esac
+          echo "source_channel=$SOURCE_CHANNEL" >> "$GITHUB_OUTPUT"
+
+          snapcraft status video-course-recorder | tee /tmp/vcr-snap-status-before.txt
+          python3 .github/scripts/check-snap-channel.py \
+            --channel "$SOURCE_CHANNEL" \
+            --status /tmp/vcr-snap-status-before.txt \
+            --output "$GITHUB_OUTPUT"
+
+      - name: Confirm matching release tag exists
+        if: inputs.channel == 'stable'
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          git fetch --tags --force
+          if ! git rev-parse --verify "refs/tags/$tag" >/dev/null 2>&1; then
+            echo "No git tag $tag matches the candidate Snap version $RELEASE_VERSION; refusing stable promotion" >&2
+            exit 1
+          fi
+
+      - name: Promote and verify target channel
+        id: promote
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          SOURCE_CHANNEL: ${{ steps.source.outputs.source_channel }}
+          TARGET_CHANNEL: ${{ inputs.channel }}
+        run: |
+          snapcraft promote video-course-recorder \
+            --from-channel="latest/$SOURCE_CHANNEL" \
+            --to-channel="latest/$TARGET_CHANNEL" \
+            --yes
+
+          snapcraft status video-course-recorder | tee /tmp/vcr-snap-status-after.txt
+          python3 .github/scripts/check-snap-channel.py \
+            --channel "$TARGET_CHANNEL" \
+            --status /tmp/vcr-snap-status-after.txt \
+            --output "$GITHUB_OUTPUT"
+
+          echo "### Snap promoted to latest/$TARGET_CHANNEL :rocket:" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Promoted from: latest/$SOURCE_CHANNEL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download stable snap for GitHub release
+        if: inputs.channel == 'stable'
+        run: |
+          snap download video-course-recorder --channel=latest/stable
+          ls -lh video-course-recorder_*.snap
+
+      - name: Create GitHub Release
+        if: inputs.channel == 'stable'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "v${{ steps.promote.outputs.version }}"
+          tag_name: "v${{ steps.promote.outputs.version }}"
+          files: video-course-recorder_*.snap
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
