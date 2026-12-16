@@ -243,6 +243,19 @@ export default async function ({ page }) {
 Then run `vcr render-playwright <module>`. The renderer records the browser context
 as WebM and caches videos under `playwright-cache/`.
 
+For HTTPS sites using a private CA or a self-signed server certificate, pass the
+PEM certificate explicitly. VCR imports it into a temporary Chromium NSS trust
+database for that render only; the database is removed afterward. Under strict
+Snap confinement, keep the certificate in a location accessible through the
+`home` plug (for example, `~/certs/`). Root CA certificates are trusted as CAs;
+non-CA certificates are trusted as individual peers.
+
+```bash
+vcr render-playwright landscape-enterprise-07 --ca-cert ~/certs/landscape-lab-ca.pem
+# Equivalent environment setting:
+VCR_PLAYWRIGHT_CA_CERT=~/certs/landscape-lab-ca.pem vcr render-playwright landscape-enterprise-07
+```
+
 Each session also receives a `demo` helper for guided, learner-friendly
 interaction: a visible pointer that travels to a target, a temporary highlight,
 readable typing, and instructional pauses.

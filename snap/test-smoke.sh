@@ -112,12 +112,15 @@ if [ -s "$SNAP_ROOT/scripts/generate-durations.test.js" ] \
     && [ -s "$SNAP_ROOT/scripts/slidev-server.test.js" ] \
     && [ -s "$SNAP_ROOT/scripts/record-video.test.js" ] \
     && [ -s "$SNAP_ROOT/scripts/cli-render.test.js" ] \
+    && [ -s "$SNAP_ROOT/scripts/render-playwright-cert.test.js" ] \
+    && [ -s "$SNAP_ROOT/scripts/fixtures/test-root-ca.pem" ] \
     && "$SNAP_NODE" --test \
       "$SNAP_ROOT/scripts/generate-durations.test.js" \
       "$SNAP_ROOT/scripts/recording-durations.test.js" \
       "$SNAP_ROOT/scripts/slidev-server.test.js" \
       "$SNAP_ROOT/scripts/record-video.test.js" \
-      "$SNAP_ROOT/scripts/cli-render.test.js" >"$TEST_LOG" 2>&1; then
+      "$SNAP_ROOT/scripts/cli-render.test.js" \
+      "$SNAP_ROOT/scripts/render-playwright-cert.test.js" >"$TEST_LOG" 2>&1; then
   pass "packaged CLI and recording regression tests pass"
 else
   echo "----- $TEST_LOG (tail) -----"; tail -60 "$TEST_LOG" 2>/dev/null || true; echo "-----"

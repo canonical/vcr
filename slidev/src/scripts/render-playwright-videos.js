@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -20,6 +22,7 @@ const markdownPath = path.resolve(projectRoot, args.file ?? DEFAULT_MARKDOWN);
 const cacheDir = path.resolve(path.dirname(markdownPath), args.cacheDir ?? DEFAULT_CACHE_DIR);
 const dryRun = Boolean(args.dryRun);
 const skipRender = Boolean(args.skipRender);
+const caCertPath = args.caCert ?? process.env.VCR_PLAYWRIGHT_CA_CERT;
 
 const markdown = await fs.readFile(markdownPath, "utf8");
 const processed = await renderPlaywrightBlocks(markdown);
@@ -114,33 +117,50 @@ async function renderWithPlaywright(script, assetPath, options) {
   const SNAP_CHROMIUM_ARGS = process.env.SNAP
     ? ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", "--disable-crash-reporter"]
     : [];
-  const browser = await chromium.launch({ headless: true, args: SNAP_CHROMIUM_ARGS });
-  const context = await browser.newContext({
-    viewport: { width, height },
-    recordVideo: { dir: tmpDir, size: { width, height } },
-  });
-  const page = await context.newPage();
-  const demo = createTrainingActions(page);
-
+  let trustHome;
+  let browser;
   try {
-    const mod = await import(pathToFileURL(scriptPath).href);
-    const runSession = mod.default ?? mod.run;
-    if (typeof runSession !== "function") {
-      throw new Error("Playwright block must export a default function or named run function");
+    const launchOptions = { headless: true, args: SNAP_CHROMIUM_ARGS };
+    if (caCertPath) {
+      trustHome = await createTemporaryTrustHome(caCertPath);
+      launchOptions.env = {
+        ...process.env,
+        HOME: trustHome,
+        XDG_CONFIG_HOME: path.join(trustHome, ".config"),
+        XDG_CACHE_HOME: path.join(trustHome, ".cache"),
+        XDG_DATA_HOME: path.join(trustHome, ".local", "share"),
+      };
     }
-    await runSession({ page, context, browser, output: assetPath, demo });
-  } finally {
-    await page.close().catch(() => {});
-    await context.close().catch(() => {});
-    await browser.close().catch(() => {});
-  }
+    browser = await chromium.launch(launchOptions);
+    const context = await browser.newContext({
+      viewport: { width, height },
+      recordVideo: { dir: tmpDir, size: { width, height } },
+    });
+    const page = await context.newPage();
+    const demo = createTrainingActions(page);
 
-  const videos = (await fs.readdir(tmpDir)).filter(file => file.endsWith(".webm"));
-  if (videos.length === 0) {
-    throw new Error(`Playwright did not create a video in ${tmpDir}`);
+    try {
+      const mod = await import(pathToFileURL(scriptPath).href);
+      const runSession = mod.default ?? mod.run;
+      if (typeof runSession !== "function") {
+        throw new Error("Playwright block must export a default function or named run function");
+      }
+      await runSession({ page, context, browser, output: assetPath, demo });
+    } finally {
+      await page.close().catch(() => {});
+      await context.close().catch(() => {});
+    }
+
+    const videos = (await fs.readdir(tmpDir)).filter(file => file.endsWith(".webm"));
+    if (videos.length === 0) {
+      throw new Error(`Playwright did not create a video in ${tmpDir}`);
+    }
+    await fs.rename(path.join(tmpDir, videos[0]), assetPath);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await fs.rm(tmpDir, { recursive: true, force: true });
+    if (trustHome) await fs.rm(trustHome, { recursive: true, force: true });
   }
-  await fs.rename(path.join(tmpDir, videos[0]), assetPath);
-  await fs.rm(tmpDir, { recursive: true, force: true });
 }
 
 function parseArgs(argv) {
@@ -150,6 +170,8 @@ function parseArgs(argv) {
     if (arg === "--") continue;
     else if (arg === "--dry-run") out.dryRun = true;
     else if (arg === "--skip-render") out.skipRender = true;
+    else if (arg.startsWith("--ca-cert=")) out.caCert = arg.slice("--ca-cert=".length);
+    else if (arg === "--ca-cert") out.caCert = argv[++i];
     else if (arg.startsWith("--file=")) out.file = arg.slice(7);
     else if (arg === "--file") out.file = argv[++i];
     else if (arg.startsWith("--cache-dir=")) out.cacheDir = arg.slice(12);
@@ -157,6 +179,44 @@ function parseArgs(argv) {
     else throw new Error(`Unknown argument: ${arg}`);
   }
   return out;
+}
+
+async function createTemporaryTrustHome(certificatePath) {
+  const resolvedCertPath = path.resolve(certificatePath);
+  let certificate;
+  try {
+    certificate = new X509Certificate(await fs.readFile(resolvedCertPath));
+  } catch (error) {
+    throw new Error(`Cannot read a valid PEM CA/server certificate from '${resolvedCertPath}': ${error.message}`);
+  }
+
+  const writableRoot = process.env.SNAP_USER_COMMON || os.tmpdir();
+  await fs.mkdir(writableRoot, { recursive: true });
+  const trustHome = await fs.mkdtemp(path.join(writableRoot, "vcr-playwright-trust-"));
+  try {
+    // Chromium releases use either NSS path depending on version. Populate
+    // both so this works with the bundled browser across Chromium upgrades.
+    const databases = [
+      path.join(trustHome, ".pki", "nssdb"),
+      path.join(trustHome, ".local", "share", "pki", "nssdb"),
+    ];
+    const trustFlags = certificate.ca ? "C,," : "P,,";
+    for (const database of databases) {
+      await fs.mkdir(database, { recursive: true });
+      execFileSync("certutil", ["-N", "--empty-password", "-d", `sql:${database}`], { stdio: "ignore" });
+      execFileSync("certutil", [
+        "-A", "-d", `sql:${database}`, "-n", "VCR render trusted certificate",
+        "-t", trustFlags, "-i", resolvedCertPath,
+      ], { stdio: "ignore" });
+    }
+    return trustHome;
+  } catch (error) {
+    await fs.rm(trustHome, { recursive: true, force: true });
+    if (error.code === "ENOENT") {
+      throw new Error("certutil is unavailable; this VCR snap must include libnss3-tools to trust a custom CA.");
+    }
+    throw new Error(`Could not create temporary Chromium certificate trust: ${error.message}`);
+  }
 }
 
 function parseMeta(meta) {
@@ -176,10 +236,10 @@ function isPlaywrightBlock(language, options) {
   return language === "playwright" || options.playwright === true;
 }
 
-function parseIntegerOption(options, fallback, key) {
-  if (options[key] === undefined) return fallback;
-  const parsed = Number.parseInt(options[key], 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`Invalid ${key}: ${options[key]}`);
+function parseIntegerOption(value, fallback, key) {
+  if (value === undefined) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) throw new Error(`Invalid ${key}: ${value}`);
   return parsed;
 }
 

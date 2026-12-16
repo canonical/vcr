@@ -77,7 +77,8 @@ parts:
       - libblas3
       - liblapack3
       # Runtime libs for the bundled Chromium (used by Playwright and by
-      # VHS->go-rod). 
+      # VHS->go-rod); libnss3-tools provides certutil for per-render CA trust.
+      - libnss3-tools
       - libnss3
       - libnspr4
       - libatk1.0-0t64
